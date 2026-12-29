@@ -1,0 +1,41 @@
+name: Tests
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.12", "3.14"]
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install ".[test]"
+      - run: python -m pytest -q
+      - name: Check installed CLI outside the source directory
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -eu
+          test "$(csfcount 8 8 3)" = 2352
+          test "$(csfcount 4 4 3 --verify)" = 15
+      - name: Verify public source archive without credentials
+        if: github.event_name == 'push' && matrix.python == '3.12' && !github.event.repository.private
+        run: |
+          set -eu
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/archive/$GITHUB_SHA.zip"
+          curl -qfsSL --retry 3 "$url" -o "$RUNNER_TEMP/source.zip"
+          unzip -q "$RUNNER_TEMP/source.zip" -d "$RUNNER_TEMP/public"
+          for file in csfcount.py tests/test_csfcount.py pyproject.toml README.md LICENSE .github/workflows/tests.yml
+          do
+            cmp "$file" "$RUNNER_TEMP/public/"*/"$file"
+          done
